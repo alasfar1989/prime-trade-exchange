@@ -5,6 +5,8 @@ import { openProfitReport } from '../../lib/profitReport';
 import { PerformersGrid } from './PerformersGrid';
 import { AccountSummary } from './AccountSummary';
 import { MarketplaceSplit } from './MarketplaceSplit';
+import { OrderedSalesCard } from './OrderedSalesCard';
+import { useOrderedSales } from '../../hooks/useOrderedSales';
 
 const fmt = (d: Date) => format(d, 'yyyy-MM-dd');
 
@@ -41,6 +43,7 @@ const initial = (() => {
 
 export function ProfitView() {
   const { data, from, to, setRange, loading, error, cachedAt, refresh } = useProfit(initial.from, initial.to);
+  const ordered = useOrderedSales(from, to);
   const presets = buildPresets();
   const activeKey = presets.find((p) => p.from === from && p.to === to)?.key;
   const label = periodLabel(from, to);
@@ -153,11 +156,14 @@ export function ProfitView() {
       {/* Data area — dims while a new timeframe is loading */}
       <div className={`space-y-6 transition-opacity ${loading ? 'opacity-40 pointer-events-none' : ''}`}>
 
+      {/* Seller Central's number (order date) — the cards below are by payout date */}
+      <OrderedSalesCard sales={ordered.data} loading={ordered.loading} error={ordered.error} paidRevenue={t?.revenue ?? null} />
+
       {/* Summary cards */}
       {t && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <div className="bg-surface-0 rounded-[var(--radius-card)] shadow-[var(--shadow-card)] p-6">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Net Revenue</p>
+            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Net Revenue (paid out)</p>
             <p className="text-3xl font-bold text-status-green mt-2">{money(t.revenue)}</p>
             <p className="text-xs text-slate-400 mt-1">{t.unitsSold.toLocaleString()} units · {t.skuCount} SKUs</p>
             {t.refunds !== 0 && (

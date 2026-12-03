@@ -14,6 +14,7 @@ import inventoryRoutes from './routes/inventory.js';
 import orderRoutes, { warmOrdersCache } from './routes/orders.js';
 import costRoutes from './routes/costs.js';
 import profitRoutes from './routes/profit.js';
+import salesRoutes from './routes/sales.js';
 import expenseRoutes from './routes/expenses.js';
 import clockRoutes from './routes/clock.js';
 import timeclockRoutes from './routes/timeclock.js';
@@ -69,6 +70,7 @@ app.use('/api', requireAuth, inventoryRoutes);
 app.use('/api', requireAuth, orderRoutes);
 app.use('/api', requireAuth, costRoutes);
 app.use('/api', requireAuth, profitRoutes);
+app.use('/api', requireAuth, salesRoutes);
 app.use('/api', requireAuth, expenseRoutes);
 app.use('/api', requireAuth, timeclockRoutes);
 
