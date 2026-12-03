@@ -1,4 +1,5 @@
 import express from 'express';
+import axios from 'axios';
 import cors from 'cors';
 import helmet from 'helmet';
 import morgan from 'morgan';
@@ -16,6 +17,12 @@ import profitRoutes from './routes/profit.js';
 import expenseRoutes from './routes/expenses.js';
 import clockRoutes from './routes/clock.js';
 import timeclockRoutes from './routes/timeclock.js';
+
+// axios has no timeout by default. One stalled Amazon request hung the orders
+// sync forever (11/27): the single-flight promise never settled, so no later
+// sync ever started and the Orders data froze at 11/19. Every outbound call
+// now fails after 60s instead, which the callers' retry/error paths handle.
+axios.defaults.timeout = 60_000;
 
 const app = express();
 

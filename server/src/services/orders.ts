@@ -44,8 +44,12 @@ async function getOrdersPage(params: Record<string, string>) {
         params
       );
     } catch (err) {
-      const status = (err as { response?: { status?: number } })?.response?.status;
-      if (status !== 429 || attempt >= 3) throw err;
+      const e = err as { response?: { status?: number }; code?: string };
+      const status = e?.response?.status;
+      // 429 = quota drained; ECONNABORTED/ETIMEDOUT = the request stalled and
+      // hit the axios timeout. Both are worth waiting out and retrying.
+      const retryable = status === 429 || e?.code === 'ECONNABORTED' || e?.code === 'ETIMEDOUT';
+      if (!retryable || attempt >= 3) throw err;
       await sleep(65_000);
     }
   }
