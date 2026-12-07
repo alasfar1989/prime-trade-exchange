@@ -69,6 +69,29 @@ export async function initDb(): Promise<void> {
   `);
   // Every read is a date-window query, so expense_date carries the lookups.
   await pool.query('CREATE INDEX IF NOT EXISTS idx_expenses_date ON expenses(expense_date DESC)');
+  // Vendor bills for stock bought for Amazon / Temu. Pushed in by the
+  // WhatsApp chatbot (POST /api/bills/sync); source_id is the chatbot's own
+  // invoice id, so a re-sync updates the same row instead of duplicating it.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS bills (
+      id              BIGSERIAL PRIMARY KEY,
+      source_id       TEXT NOT NULL UNIQUE,
+      channel         TEXT NOT NULL,
+      invoice_number  TEXT NOT NULL,
+      vendor          TEXT NOT NULL,
+      bill_date       DATE NOT NULL,
+      total           NUMERIC(12,2) NOT NULL,
+      status          TEXT NOT NULL DEFAULT 'submitted',
+      line_items      JSONB NOT NULL DEFAULT '[]'::jsonb,
+      carrier         TEXT,
+      tracking_number TEXT,
+      shipment_status TEXT,
+      notes           TEXT,
+      created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_bills_date ON bills(bill_date DESC)');
   // --- Time clock -------------------------------------------------------
   // Employees punch in and out from their own phones, so each one needs its
   // own credentials. Separate from the single shared dashboard admin login.
@@ -158,5 +181,5 @@ export async function initDb(): Promise<void> {
   // Temu storefront: uploaded orders + its own unit-cost list.
   await initTemuTables();
 
-  console.log('Database ready (item_costs, sku_names, expenses, time clock, temu).');
+  console.log('Database ready (item_costs, sku_names, expenses, bills, time clock, temu).');
 }

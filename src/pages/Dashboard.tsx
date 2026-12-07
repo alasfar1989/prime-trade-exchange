@@ -9,6 +9,7 @@ import { InventoryView } from '../components/dashboard/InventoryView';
 import { OrdersView } from '../components/dashboard/OrdersView';
 import { ProfitView } from '../components/dashboard/ProfitView';
 import { ExpensesView } from '../components/dashboard/ExpensesView';
+import { BillsView } from '../components/dashboard/BillsView';
 import { TimeclockView } from '../components/dashboard/TimeclockView';
 import { TemuView } from '../components/dashboard/TemuView';
 import { ExportButton } from '../components/shared/ExportButton';
@@ -16,9 +17,9 @@ import { useShipments } from '../hooks/useShipments';
 import { useDateNavigation } from '../hooks/useDateNavigation';
 import { buildDailySummary } from '../lib/dateUtils';
 import { clearToken } from '../lib/auth';
-import { Truck, Package, ShoppingCart, TrendingUp, Receipt, Clock, RefreshCw, LogOut, Store } from 'lucide-react';
+import { Truck, Package, ShoppingCart, TrendingUp, Receipt, FileText, Clock, RefreshCw, LogOut, Store } from 'lucide-react';
 
-type Tab = 'shipments' | 'inventory' | 'orders' | 'profit' | 'temu' | 'expenses' | 'timeclock';
+type Tab = 'shipments' | 'inventory' | 'orders' | 'profit' | 'temu' | 'expenses' | 'bills' | 'timeclock';
 
 const TABS: { id: Tab; label: string; icon: typeof Truck }[] = [
   { id: 'shipments', label: 'Shipments', icon: Truck },
@@ -27,6 +28,7 @@ const TABS: { id: Tab; label: string; icon: typeof Truck }[] = [
   { id: 'profit', label: 'Profit', icon: TrendingUp },
   { id: 'temu', label: 'Temu', icon: Store },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
+  { id: 'bills', label: 'Bills', icon: FileText },
   { id: 'timeclock', label: 'Time Clock', icon: Clock },
 ];
 
@@ -138,6 +140,7 @@ export default function Dashboard() {
         {activeTab === 'profit' && <ProfitView />}
         {activeTab === 'temu' && <TemuView />}
         {activeTab === 'expenses' && <ExpensesView />}
+        {activeTab === 'bills' && <BillsView />}
         {activeTab === 'timeclock' && <TimeclockView />}
       </main>
       <Footer />
