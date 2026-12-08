@@ -1,5 +1,6 @@
 import pg from 'pg';
 import { env } from './config/env.js';
+import { initTemuTables } from './services/temu.js';
 
 const { Pool } = pg;
 
@@ -154,5 +155,8 @@ export async function initDb(): Promise<void> {
     )
   `);
 
-  console.log('Database ready (item_costs, sku_names, expenses, time clock).');
+  // Temu storefront: uploaded orders + its own unit-cost list.
+  await initTemuTables();
+
+  console.log('Database ready (item_costs, sku_names, expenses, time clock, temu).');
 }
