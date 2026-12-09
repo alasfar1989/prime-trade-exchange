@@ -28,6 +28,19 @@ export interface TemuOrderRow {
   carrier: string | null;
 }
 
+// One line of Temu's "Transactions" (payout ledger) export: order payments,
+// shipping labels bought through Temu, reserves/releases and other charges.
+export interface TemuTransactionRow {
+  txDate: string;        // YYYY-MM-DD as printed by Temu
+  txType: string;        // "Order Payment", "Shipping label purchase", "Others", ...
+  refId: string;         // PO-... for order payments, DO.../LWO... otherwise
+  productDetails: string | null;
+  productCharges: number;
+  other: number;
+  total: number;
+  currency: string;
+}
+
 export interface TemuSettings {
   feePct: number;            // % of revenue Temu keeps (estimate)
   shippingPerOrder: number;  // $ per order (estimate until label costs are uploaded)
@@ -63,6 +76,23 @@ export async function initTemuTables(): Promise<void> {
     )
   `);
   await pool.query('CREATE INDEX IF NOT EXISTS idx_temu_orders_purchase ON temu_orders(purchase_at DESC)');
+  // Temu's payout ledger. The export has no row ID, so a row is identified by
+  // its date + type + reference + amount; re-uploading the same range is a no-op.
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS temu_transactions (
+      tx_key          TEXT PRIMARY KEY,
+      tx_date         DATE NOT NULL,
+      tx_type         TEXT NOT NULL,
+      ref_id          TEXT NOT NULL,
+      product_details TEXT,
+      product_charges NUMERIC(12,2) NOT NULL DEFAULT 0,
+      other           NUMERIC(12,2) NOT NULL DEFAULT 0,
+      total           NUMERIC(12,2) NOT NULL,
+      currency        TEXT NOT NULL DEFAULT 'USD',
+      uploaded_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_temu_tx_date ON temu_transactions(tx_date DESC)');
   await pool.query(`
     CREATE TABLE IF NOT EXISTS temu_item_costs (
       sku_id     TEXT PRIMARY KEY,
@@ -201,4 +231,75 @@ export async function setTemuSettings(s: TemuSettings): Promise<void> {
      ON CONFLICT (key) DO UPDATE SET value = $2, updated_at = NOW()`,
     [SETTINGS_KEY, JSON.stringify(s)]
   );
+}
+
+const txKey = (r: TemuTransactionRow) => `${r.txDate}|${r.txType}|${r.refId}|${r.total.toFixed(2)}`;
+
+export async function upsertTransactions(rows: TemuTransactionRow[]): Promise<{ inserted: number; updated: number }> {
+  if (!pool) noDb();
+  const client = await pool.connect();
+  let inserted = 0;
+  let updated = 0;
+  try {
+    await client.query('BEGIN');
+    for (const r of rows) {
+      const res = await client.query(
+        `INSERT INTO temu_transactions (tx_key, tx_date, tx_type, ref_id, product_details,
+           product_charges, other, total, currency, uploaded_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,NOW())
+         ON CONFLICT (tx_key) DO UPDATE SET product_details = EXCLUDED.product_details,
+           product_charges = EXCLUDED.product_charges, other = EXCLUDED.other,
+           currency = EXCLUDED.currency, uploaded_at = NOW()
+         RETURNING (xmax = 0) AS inserted`,
+        [txKey(r), r.txDate, r.txType, r.refId, r.productDetails, r.productCharges, r.other, r.total, r.currency]
+      );
+      if (res.rows[0]?.inserted) inserted++;
+      else updated++;
+    }
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { inserted, updated };
+}
+
+interface TxDbRow {
+  tx_date: Date | string;
+  tx_type: string;
+  ref_id: string;
+  product_details: string | null;
+  product_charges: string;
+  other: string;
+  total: string;
+  currency: string;
+}
+
+// node-postgres turns DATE into a local-midnight Date; format it back without
+// going through UTC so the day can't shift.
+function ymd(d: Date | string): string {
+  if (typeof d === 'string') return d.slice(0, 10);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export async function listTransactions(from: string, to: string): Promise<TemuTransactionRow[]> {
+  if (!pool) return [];
+  const r = await pool.query<TxDbRow>(
+    `SELECT tx_date, tx_type, ref_id, product_details, product_charges, other, total, currency
+       FROM temu_transactions WHERE tx_date BETWEEN $1::date AND $2::date
+      ORDER BY tx_date DESC, tx_type`,
+    [from, to]
+  );
+  return r.rows.map((x) => ({
+    txDate: ymd(x.tx_date),
+    txType: x.tx_type,
+    refId: x.ref_id,
+    productDetails: x.product_details,
+    productCharges: parseFloat(x.product_charges),
+    other: parseFloat(x.other),
+    total: parseFloat(x.total),
+    currency: x.currency,
+  }));
 }

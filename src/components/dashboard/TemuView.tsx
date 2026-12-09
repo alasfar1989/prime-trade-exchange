@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { format, startOfMonth, endOfMonth, subMonths, subDays, isSameDay } from 'date-fns';
 import { Upload, RefreshCw, AlertCircle, AlertTriangle, CheckCircle2, Store, ShieldCheck } from 'lucide-react';
 import { useTemu, type UploadResult } from '../../hooks/useTemu';
-import { computeTemuProfit } from '../../lib/temuProfit';
+import { computeTemuProfit, summarizePayouts } from '../../lib/temuProfit';
 
 const fmt = (d: Date) => format(d, 'yyyy-MM-dd');
 const card = 'bg-surface-0 rounded-[var(--radius-card)] shadow-[var(--shadow-card)]';
@@ -141,7 +141,7 @@ function Stat({ title, value, sub, tone }: { title: string; value: string; sub?:
 
 export function TemuView() {
   const {
-    from, to, setRange, rows, lastUpload, costs, settings,
+    from, to, setRange, rows, transactions, lastUpload, costs, settings,
     loading, loaded, error, refresh, upload, saveCost, saveSettings,
   } = useTemu(initial.from, initial.to);
 
@@ -155,10 +155,14 @@ export function TemuView() {
   const activeKey = presets.find((p) => p.from === from && p.to === to)?.key;
   const label = periodLabel(from, to);
 
-  const { total, skus, months } = useMemo(
-    () => computeTemuProfit(rows, costs, settings.feePct, settings.shippingPerOrder),
-    [rows, costs, settings]
+  const { total, skus, months, shippingMix } = useMemo(
+    () => computeTemuProfit(rows, costs, settings.feePct, settings.shippingPerOrder, transactions),
+    [rows, costs, settings, transactions]
   );
+  const payouts = useMemo(() => summarizePayouts(transactions), [transactions]);
+  const orderIds = useMemo(() => new Set(rows.filter((r) => !/cancel/i.test(r.itemStatus || r.orderStatus)).map((r) => r.orderId)), [rows]);
+  const paidInRange = [...orderIds].filter((id) => payouts.paidOrderIds.has(id)).length;
+  const shippingActual = shippingMix.estimatedOrders === 0;
   const skusMissingCost = skus.filter((s) => !s.hasCost && s.units > 0).length;
 
   async function handleFile(file: File | undefined) {
@@ -186,7 +190,7 @@ export function TemuView() {
               <Store size={16} className="text-brand-500" /> Temu orders
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Upload the <b>Order report</b> from Temu Seller Center (Orders → Export). Re-uploading updates existing orders.
+              Upload Temu's <b>Order report</b> (Orders → Export) and its <b>Transactions</b> export (Finance → transactions by date range) — the tab tells them apart. Re-uploading updates existing rows.
             </p>
             {lastUpload && (
               <p className="text-xs text-slate-400 mt-1">Last upload {new Date(lastUpload).toLocaleString()}</p>
@@ -220,7 +224,7 @@ export function TemuView() {
           <div className="flex items-start gap-2 bg-green-50 border border-green-200 rounded-lg px-4 py-3">
             <CheckCircle2 size={16} className="text-status-green shrink-0 mt-0.5" />
             <div className="text-sm text-brand-900">
-              <b>{uploadResult.filename}</b>: {uploadResult.received} order lines — {uploadResult.inserted} new, {uploadResult.updated} updated.
+              <b>{uploadResult.filename}</b>: {uploadResult.received} {uploadResult.kind === 'orders' ? 'order lines' : 'transactions'} — {uploadResult.inserted} new, {uploadResult.updated} updated.
               {uploadResult.skipped.length > 0 && (
                 <span className="block text-xs text-amber-700 mt-1">
                   {uploadResult.skipped.length} skipped: {uploadResult.skipped.slice(0, 3).join('; ')}{uploadResult.skipped.length > 3 ? '…' : ''}
@@ -299,22 +303,38 @@ export function TemuView() {
       ) : (
         <div className={`space-y-6 transition-opacity ${loading ? 'opacity-40 pointer-events-none' : ''}`}>
           {/* Estimate notice */}
+          {(!shippingActual || total.unitsMissingCost > 0) && (
           <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
             <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
             <p className="text-xs text-amber-800">
-              Temu fees ({settings.feePct}%) and shipping (${settings.shippingPerOrder.toFixed(2)}/order) are <b>estimates</b> —
-              the Order report has neither. Real fees come with Temu's payout report; real label costs with the shipping-software export.
+              {!shippingActual && (
+                <>Shipping is partly an <b>estimate</b>: {shippingMix.temuLabels > 0
+                  ? <>{shippingMix.temuLabels} label{shippingMix.temuLabels === 1 ? ' was' : 's were'} bought through Temu ({money(shippingMix.temuLabelSpend)}, actual), but </>
+                  : <>no labels bought through Temu were found for this range, so </>}
+                  <b>{shippingMix.estimatedOrders} order{shippingMix.estimatedOrders === 1 ? '' : 's'}</b> use the ${settings.shippingPerOrder.toFixed(2)}/order estimate — their labels were bought elsewhere, or the Transactions export for that month isn't uploaded. </>
+              )}
               {total.unitsMissingCost > 0 && (
                 <> <b>{total.unitsMissingCost} unit{total.unitsMissingCost === 1 ? '' : 's'}</b> across {skusMissingCost} SKU{skusMissingCost === 1 ? '' : 's'} have no unit cost yet, so profit is overstated — add costs in the table below.</>
               )}
             </p>
           </div>
+          )}
 
           {/* Summary */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <Stat title="Revenue" value={money(total.revenue)} sub={`${total.units} units · ${total.orders} orders`} />
-            <Stat title="Temu fees (est.)" value={money(total.fees)} sub={`${settings.feePct}% of revenue`} />
-            <Stat title="Shipping (est.)" value={money(total.shipping)} sub={`$${settings.shippingPerOrder.toFixed(2)} × ${total.orders} orders`} />
+            <Stat
+              title={shippingActual ? 'Shipping labels' : 'Shipping'}
+              value={money(total.shipping)}
+              sub={shippingActual
+                ? 'actual, bought through Temu'
+                : `${shippingMix.temuLabels ? `${money(shippingMix.temuLabelSpend)} actual + ` : ''}${shippingMix.estimatedOrders} × $${settings.shippingPerOrder.toFixed(2)} est.`}
+            />
+            <Stat
+              title="Temu fees + other"
+              value={money(total.fees + total.otherCharges)}
+              sub={`${settings.feePct}% fee${total.otherCharges ? ` + ${money(total.otherCharges)} other charges` : ''}`}
+            />
             <Stat title="Cost of goods" value={money(total.cogs)} sub={total.unitsMissingCost ? `${total.unitsMissingCost} units missing cost` : 'all units costed'} />
           </div>
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -323,6 +343,48 @@ export function TemuView() {
             <Stat title="Profit / unit" value={total.units ? money(total.profit / total.units) : '—'} />
             <Stat title="Canceled lines" value={String(total.canceledLines)} tone="muted" sub="excluded from totals" />
           </div>
+
+          {/* Payout ledger */}
+          {transactions.length > 0 && (
+            <div className={`${card} p-5`}>
+              <div className="flex items-center gap-2 mb-4">
+                <h3 className="text-sm font-semibold text-brand-900">Temu payouts · {label}</h3>
+                <span className="text-xs text-slate-400">from the Transactions export, by transaction date</span>
+              </div>
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                <div>
+                  <p className="text-xs text-slate-500">Order payments</p>
+                  <p className="text-lg font-semibold text-brand-900 tabular-nums">{money(payouts.payments)}</p>
+                  <p className="text-xs text-slate-400">{payouts.paymentCount} orders paid</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Shipping labels</p>
+                  <p className="text-lg font-semibold text-status-red tabular-nums">{money(payouts.labels)}</p>
+                  <p className="text-xs text-slate-400">
+                    {payouts.labelCount} label{payouts.labelCount === 1 ? '' : 's'}
+                    {payouts.labelCount > 0 && ` · avg ${money(-payouts.labels / payouts.labelCount)}`}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Other charges</p>
+                  <p className={`text-lg font-semibold tabular-nums ${payouts.other < 0 ? 'text-status-red' : 'text-brand-900'}`}>{money(payouts.other)}</p>
+                  <p className="text-xs text-slate-400 truncate" title={payouts.otherRows.map((t) => `${t.txDate} ${t.txType} ${money(t.total)}`).join('\n')}>
+                    {payouts.otherRows.length ? `${payouts.otherRows.length} × ${[...new Set(payouts.otherRows.map((t) => t.txType))].join(', ')}` : 'none'}
+                  </p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Reserve held / released</p>
+                  <p className="text-lg font-semibold text-brand-900 tabular-nums">{money(payouts.reserves)}</p>
+                  <p className="text-xs text-slate-400">nets to $0 once released</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Net paid to you</p>
+                  <p className="text-lg font-semibold text-status-green tabular-nums">{money(payouts.net)}</p>
+                  <p className="text-xs text-slate-400">{paidInRange} of {orderIds.size} orders in range paid so far</p>
+                </div>
+              </div>
+            </div>
+          )}
 
           {/* By SKU */}
           <div className={`${card} overflow-hidden`}>
@@ -391,6 +453,7 @@ export function TemuView() {
                       <th className={`${th} text-right`}>Revenue</th>
                       <th className={`${th} text-right`}>Fees</th>
                       <th className={`${th} text-right`}>Shipping</th>
+                      <th className={`${th} text-right`}>Other</th>
                       <th className={`${th} text-right`}>COGS</th>
                       <th className={`${th} text-right`}>Profit</th>
                       <th className={`${th} text-right`}>Margin</th>
@@ -404,7 +467,14 @@ export function TemuView() {
                         <td className="px-4 py-3 text-sm text-right tabular-nums">{m.units}</td>
                         <td className="px-4 py-3 text-sm text-right tabular-nums">{money(m.revenue)}</td>
                         <td className="px-4 py-3 text-sm text-right tabular-nums text-slate-500">{money(m.fees)}</td>
-                        <td className="px-4 py-3 text-sm text-right tabular-nums text-slate-500">{money(m.shipping)}</td>
+                        <td className="px-4 py-3 text-sm text-right tabular-nums text-slate-500">
+                          {money(m.shipping)}{!m.shippingActual && (
+                            <span className="text-xs text-amber-600 ml-1" title={`${m.temuLabels} Temu labels (${money(m.temuLabelSpend)}) + ${m.estimatedOrders} orders estimated`}>
+                              {m.temuLabels ? 'part est.' : 'est.'}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-4 py-3 text-sm text-right tabular-nums text-slate-500">{money(m.otherCharges)}</td>
                         <td className="px-4 py-3 text-sm text-right tabular-nums text-slate-500">{money(m.cogs)}</td>
                         <td className={`px-4 py-3 text-sm text-right tabular-nums font-semibold ${m.profit >= 0 ? 'text-status-green' : 'text-status-red'}`}>
                           {money(m.profit)}{m.unitsMissingCost > 0 && <span className="text-amber-600">*</span>}

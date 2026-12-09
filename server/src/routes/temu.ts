@@ -1,7 +1,8 @@
 import { Router } from 'express';
 import {
   upsertOrders, listOrders, getLastUpload, getTemuCosts, setTemuCost,
-  getTemuSettings, setTemuSettings, type TemuOrderRow,
+  getTemuSettings, setTemuSettings, upsertTransactions, listTransactions,
+  type TemuOrderRow, type TemuTransactionRow,
 } from '../services/temu.js';
 
 const router = Router();
@@ -52,6 +53,69 @@ function parseRow(b: Record<string, unknown>): TemuOrderRow | string {
     carrier: optStr(b.carrier, 50),
   };
 }
+
+function parseTx(b: Record<string, unknown>): TemuTransactionRow | string {
+  const txDate = str(b.txDate, 10);
+  const txType = str(b.txType, 100);
+  const refId = str(b.refId, 120);
+  const productCharges = Number(b.productCharges ?? 0);
+  const other = Number(b.other ?? 0);
+  const total = Number(b.total);
+  if (!DATE_RE.test(txDate)) return `bad date "${txDate}"`;
+  if (!txType) return 'missing transaction type';
+  if (!refId) return `${txDate} ${txType}: missing order/reference ID`;
+  if (![productCharges, other, total].every(Number.isFinite)) return `${refId}: bad amount`;
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return {
+    txDate, txType, refId,
+    productDetails: optStr(b.productDetails),
+    productCharges: r2(productCharges), other: r2(other), total: r2(total),
+    currency: str(b.currency, 10) || 'USD',
+  };
+}
+
+// POST /api/temu/transactions  body: { rows: TemuTransactionRow[] }
+router.post('/temu/transactions', async (req, res, next) => {
+  try {
+    const raw = req.body?.rows;
+    if (!Array.isArray(raw) || raw.length === 0) {
+      res.status(400).json({ error: 'No transaction rows were sent.' });
+      return;
+    }
+    if (raw.length > MAX_ROWS) {
+      res.status(400).json({ error: `Too many rows (${raw.length}); upload at most ${MAX_ROWS} at a time.` });
+      return;
+    }
+    const rows: TemuTransactionRow[] = [];
+    for (const item of raw) {
+      const parsed = parseTx((item ?? {}) as Record<string, unknown>);
+      if (typeof parsed === 'string') {
+        res.status(400).json({ error: `Row rejected: ${parsed}` });
+        return;
+      }
+      rows.push(parsed);
+    }
+    const result = await upsertTransactions(rows);
+    res.json({ data: { ...result, received: rows.length }, meta: meta() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// GET /api/temu/transactions?from&to  (transaction date)
+router.get('/temu/transactions', async (req, res, next) => {
+  try {
+    const from = req.query.from as string | undefined;
+    const to = req.query.to as string | undefined;
+    if (!from || !to || !DATE_RE.test(from) || !DATE_RE.test(to) || from > to) {
+      res.status(400).json({ error: 'from and to must be YYYY-MM-DD, from <= to' });
+      return;
+    }
+    res.json({ data: await listTransactions(from, to), meta: meta() });
+  } catch (err) {
+    next(err);
+  }
+});
 
 // POST /api/temu/orders  body: { rows: TemuOrderRow[] }
 router.post('/temu/orders', async (req, res, next) => {

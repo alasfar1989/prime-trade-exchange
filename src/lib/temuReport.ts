@@ -25,6 +25,19 @@ export interface TemuOrderRow {
   carrier: string | null;
 }
 
+// One line of Temu's "Transactions" export (Finance -> transactions by date
+// range): order payments, shipping labels bought through Temu, reserves, etc.
+export interface TemuTransactionRow {
+  txDate: string;          // YYYY-MM-DD
+  txType: string;
+  refId: string;
+  productDetails: string | null;
+  productCharges: number;
+  other: number;
+  total: number;
+  currency: string;
+}
+
 export interface ParsedTemuReport {
   rows: TemuOrderRow[];
   skipped: string[];   // human-readable reasons for rows that couldn't be read
@@ -133,17 +146,76 @@ function rowsToOrders(table: string[][]): ParsedTemuReport {
   return { rows, skipped };
 }
 
-export async function parseTemuReport(file: File): Promise<ParsedTemuReport> {
+// "Nov 29, 2026" -> "2026-11-29"
+function parseTxDate(s: string): string | null {
+  const m = s.trim().match(/^([A-Za-z]{3})[a-z]*\.? (\d{1,2}),? (\d{4})/);
+  if (m) {
+    const month = MONTHS[m[1].toLowerCase()];
+    if (!month) return null;
+    return `${m[3]}-${String(month).padStart(2, '0')}-${m[2].padStart(2, '0')}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(s.trim()) ? s.trim().slice(0, 10) : null;
+}
+
+function rowsToTransactions(table: string[][], headerIdx: number): { rows: TemuTransactionRow[]; skipped: string[] } {
+  const header = table[headerIdx].map((h) => (h ?? '').trim().toLowerCase());
+  const col = (name: string) => header.indexOf(name);
+  const c = {
+    date: col('date'), type: col('transaction type'), ref: col('order id'),
+    product: col('product details'), charges: col('total product charges'),
+    other: col('other'), total: col('total'), currency: col('currency'),
+  };
+  const missing = Object.entries({ date: c.date, 'transaction type': c.type, 'order id': c.ref, total: c.total })
+    .filter(([, i]) => i < 0).map(([n]) => n);
+  if (missing.length) throw new Error(`The transactions report is missing columns: ${missing.join(', ')}.`);
+  const get = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '');
+
+  const rows: TemuTransactionRow[] = [];
+  const skipped: string[] = [];
+  for (const r of table.slice(headerIdx + 1)) {
+    if (!r || r.every((v) => !v || !String(v).trim())) continue;
+    const txDate = parseTxDate(get(r, c.date));
+    const total = money(get(r, c.total));
+    const label = `${get(r, c.date)} ${get(r, c.type)} ${get(r, c.ref)}`.trim();
+    if (!txDate) { skipped.push(`${label}: unreadable date`); continue; }
+    if (!get(r, c.type) || !get(r, c.ref)) { skipped.push(`${label}: missing type or ID`); continue; }
+    if (total == null) { skipped.push(`${label}: no amount`); continue; }
+    rows.push({
+      txDate,
+      txType: get(r, c.type),
+      refId: get(r, c.ref),
+      productDetails: get(r, c.product) || null,
+      productCharges: money(get(r, c.charges)) ?? 0,
+      other: money(get(r, c.other)) ?? 0,
+      total,
+      currency: get(r, c.currency) || 'USD',
+    });
+  }
+  return { rows, skipped };
+}
+
+export type ParsedTemuFile =
+  | ({ kind: 'orders' } & ParsedTemuReport)
+  | { kind: 'transactions'; rows: TemuTransactionRow[]; skipped: string[] };
+
+async function readTable(file: File): Promise<string[][]> {
   if (/\.csv$/i.test(file.name)) {
     const text = await file.text();
-    const parsed = Papa.parse<string[]>(text, { skipEmptyLines: false });
-    return rowsToOrders(parsed.data);
+    return Papa.parse<string[]>(text, { skipEmptyLines: false }).data;
   }
   if (!/\.xlsx$/i.test(file.name)) {
-    throw new Error('Upload the Temu Order report as .xlsx (or .csv).');
+    throw new Error('Upload a Temu report as .xlsx (or .csv).');
   }
-  const sheet = await readXlsxSheet(file, 'Order report');
-  return rowsToOrders(sheet.rows);
+  // Order reports name their sheet "Order report"; the Transactions export has a single sheet.
+  return (await readXlsxSheet(file, 'Order report')).rows;
+}
+
+// Accepts either Temu export and tells them apart by their header row.
+export async function parseTemuFile(file: File): Promise<ParsedTemuFile> {
+  const table = await readTable(file);
+  const txHeader = table.findIndex((r) => r?.some((v) => (v ?? '').trim().toLowerCase() === 'transaction type'));
+  if (txHeader >= 0) return { kind: 'transactions', ...rowsToTransactions(table, txHeader) };
+  return { kind: 'orders', ...rowsToOrders(table) };
 }
 
 // ---- Profit math -------------------------------------------------------

@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import { fetchApi, postApi, putApi } from '../lib/api';
-import { parseTemuReport, type TemuOrderRow } from '../lib/temuReport';
+import { parseTemuFile, type TemuOrderRow, type TemuTransactionRow } from '../lib/temuReport';
 
 export interface TemuSettings {
   feePct: number;
@@ -8,6 +8,7 @@ export interface TemuSettings {
 }
 
 export interface UploadResult {
+  kind: 'orders' | 'transactions';
   filename: string;
   received: number;
   inserted: number;
@@ -21,6 +22,7 @@ export function useTemu(initialFrom: string, initialTo: string) {
   const [from, setFrom] = useState(initialFrom);
   const [to, setTo] = useState(initialTo);
   const [rows, setRows] = useState<TemuOrderRow[]>([]);
+  const [transactions, setTransactions] = useState<TemuTransactionRow[]>([]);
   const [lastUpload, setLastUpload] = useState<string | null>(null);
   const [costs, setCosts] = useState<Record<string, number>>({});
   const [settings, setSettingsState] = useState<TemuSettings>({ feePct: 0, shippingPerOrder: 0 });
@@ -32,9 +34,13 @@ export function useTemu(initialFrom: string, initialTo: string) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetchApi<{ rows: TemuOrderRow[]; lastUpload: string | null }>('/temu/orders', { from: f, to: t });
+      const [res, tx] = await Promise.all([
+        fetchApi<{ rows: TemuOrderRow[]; lastUpload: string | null }>('/temu/orders', { from: f, to: t }),
+        fetchApi<TemuTransactionRow[]>('/temu/transactions', { from: f, to: t }),
+      ]);
       setRows(res.data.rows);
       setLastUpload(res.data.lastUpload);
+      setTransactions(tx.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load Temu orders');
     } finally {
@@ -58,7 +64,7 @@ export function useTemu(initialFrom: string, initialTo: string) {
   }, []);
 
   const upload = useCallback(async (file: File): Promise<UploadResult> => {
-    const parsed = await parseTemuReport(file);
+    const parsed = await parseTemuFile(file);
     if (parsed.rows.length === 0) {
       throw new Error(
         parsed.skipped.length
@@ -66,9 +72,10 @@ export function useTemu(initialFrom: string, initialTo: string) {
           : 'The report has no order rows.'
       );
     }
-    const res = await postApi<{ inserted: number; updated: number; received: number }>('/temu/orders', { rows: parsed.rows });
+    const path = parsed.kind === 'orders' ? '/temu/orders' : '/temu/transactions';
+    const res = await postApi<{ inserted: number; updated: number; received: number }>(path, { rows: parsed.rows });
     await loadOrders(from, to);
-    return { filename: file.name, ...res.data, skipped: parsed.skipped };
+    return { kind: parsed.kind, filename: file.name, ...res.data, skipped: parsed.skipped };
   }, [from, to, loadOrders]);
 
   const saveCost = useCallback(async (skuId: string, cost: number) => {
@@ -82,7 +89,7 @@ export function useTemu(initialFrom: string, initialTo: string) {
   }, []);
 
   return {
-    from, to, setRange, rows, lastUpload, costs, settings,
+    from, to, setRange, rows, transactions, lastUpload, costs, settings,
     loading, loaded, error, refresh: () => loadOrders(from, to),
     upload, saveCost, saveSettings,
   };
