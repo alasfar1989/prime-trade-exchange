@@ -96,7 +96,8 @@ export async function listAssignees(): Promise<string[]> {
        SELECT name FROM employees WHERE active
      ) n ORDER BY LOWER(name)`
   );
-  const seen = new Set<string>();
+  const hidden = new Set((await listHiddenAssignees()).map((n) => n.toLowerCase()));
+  const seen = new Set<string>(hidden);
   const out: string[] = [];
   for (const row of r.rows as { name: string }[]) {
     const key = row.name.trim().toLowerCase();
@@ -105,6 +106,31 @@ export async function listAssignees(): Promise<string[]> {
     out.push(row.name.trim());
   }
   return out;
+}
+
+// Names the owner doesn't want suggested (e.g. a time-clock employee who is
+// never given tasks). Stored in app_settings; only the suggestion list is
+// affected — existing tasks and the time clock are untouched.
+const HIDDEN_KEY = 'tasks_hidden_assignees';
+
+export async function listHiddenAssignees(): Promise<string[]> {
+  if (!pool) return [];
+  const r = await pool.query('SELECT value FROM app_settings WHERE key = $1', [HIDDEN_KEY]);
+  const v = r.rows[0]?.value;
+  return Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
+}
+
+export async function setAssigneeHidden(name: string, hidden: boolean): Promise<string[]> {
+  if (!pool) noDb();
+  const key = name.trim().toLowerCase();
+  const next = (await listHiddenAssignees()).filter((n) => n.toLowerCase() !== key);
+  if (hidden) next.push(name.trim());
+  await pool.query(
+    `INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb)
+     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+    [HIDDEN_KEY, JSON.stringify(next)]
+  );
+  return next;
 }
 
 export async function createTask(input: TaskInput): Promise<Task> {

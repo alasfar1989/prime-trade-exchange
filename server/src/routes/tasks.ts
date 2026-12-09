@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   listTasks, listAssignees, createTask, updateTask, setTaskStatus, deleteTask,
+  setAssigneeHidden,
   type TaskInput, type TaskPriority,
 } from '../services/tasks.js';
 
@@ -48,6 +49,22 @@ router.get('/tasks', async (_req, res, next) => {
   try {
     const [rows, assignees] = await Promise.all([listTasks(DONE_DAYS), listAssignees()]);
     res.json({ data: { rows, assignees, doneDays: DONE_DAYS }, meta: meta() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/tasks/assignees/hidden  { name, hidden }
+// Takes a name off (or puts it back on) the "Assign to" suggestions.
+router.put('/tasks/assignees/hidden', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const name = String(b.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ error: 'name is required.' });
+      return;
+    }
+    res.json({ data: { hidden: await setAssigneeHidden(name, b.hidden !== false) }, meta: meta() });
   } catch (err) {
     next(err);
   }
