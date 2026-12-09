@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import {
   listTasks, listAssignees, createTask, updateTask, setTaskStatus, deleteTask,
-  setAssigneeHidden,
+  setAssigneeHidden, setAssigneeExtra,
   type TaskInput, type TaskPriority,
 } from '../services/tasks.js';
 
@@ -65,6 +65,22 @@ router.put('/tasks/assignees/hidden', async (req, res, next) => {
       return;
     }
     res.json({ data: { hidden: await setAssigneeHidden(name, b.hidden !== false) }, meta: meta() });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// PUT /api/tasks/assignees/extra  { name, present }
+// Adds (or removes) a name that is always offered in "Assign to".
+router.put('/tasks/assignees/extra', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const name = String(b.name ?? '').trim();
+    if (!name) {
+      res.status(400).json({ error: 'name is required.' });
+      return;
+    }
+    res.json({ data: { extra: await setAssigneeExtra(name, b.present !== false) }, meta: meta() });
   } catch (err) {
     next(err);
   }

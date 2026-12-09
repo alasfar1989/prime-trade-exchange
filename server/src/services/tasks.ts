@@ -99,39 +99,49 @@ export async function listAssignees(): Promise<string[]> {
   const hidden = new Set((await listHiddenAssignees()).map((n) => n.toLowerCase()));
   const seen = new Set<string>(hidden);
   const out: string[] = [];
-  for (const row of r.rows as { name: string }[]) {
-    const key = row.name.trim().toLowerCase();
+  const names = [...(await listExtraAssignees()), ...(r.rows as { name: string }[]).map((row) => row.name)];
+  for (const raw of names) {
+    const name = raw.trim();
+    const key = name.toLowerCase();
     if (!key || seen.has(key)) continue;
     seen.add(key);
-    out.push(row.name.trim());
+    out.push(name);
   }
-  return out;
+  return out.sort((a, b) => a.toLowerCase().localeCompare(b.toLowerCase()));
 }
 
 // Names the owner doesn't want suggested (e.g. a time-clock employee who is
 // never given tasks). Stored in app_settings; only the suggestion list is
 // affected — existing tasks and the time clock are untouched.
 const HIDDEN_KEY = 'tasks_hidden_assignees';
+// Names the owner wants always offered, whether or not they are on the time
+// clock or have had a task yet.
+const EXTRA_KEY = 'tasks_extra_assignees';
 
-export async function listHiddenAssignees(): Promise<string[]> {
+async function readNames(key: string): Promise<string[]> {
   if (!pool) return [];
-  const r = await pool.query('SELECT value FROM app_settings WHERE key = $1', [HIDDEN_KEY]);
+  const r = await pool.query('SELECT value FROM app_settings WHERE key = $1', [key]);
   const v = r.rows[0]?.value;
   return Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [];
 }
 
-export async function setAssigneeHidden(name: string, hidden: boolean): Promise<string[]> {
+async function toggleName(key: string, name: string, present: boolean): Promise<string[]> {
   if (!pool) noDb();
-  const key = name.trim().toLowerCase();
-  const next = (await listHiddenAssignees()).filter((n) => n.toLowerCase() !== key);
-  if (hidden) next.push(name.trim());
+  const lower = name.trim().toLowerCase();
+  const next = (await readNames(key)).filter((n) => n.toLowerCase() !== lower);
+  if (present) next.push(name.trim());
   await pool.query(
     `INSERT INTO app_settings (key, value) VALUES ($1, $2::jsonb)
      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
-    [HIDDEN_KEY, JSON.stringify(next)]
+    [key, JSON.stringify(next)]
   );
   return next;
 }
+
+export const listHiddenAssignees = () => readNames(HIDDEN_KEY);
+export const listExtraAssignees = () => readNames(EXTRA_KEY);
+export const setAssigneeHidden = (name: string, hidden: boolean) => toggleName(HIDDEN_KEY, name, hidden);
+export const setAssigneeExtra = (name: string, present: boolean) => toggleName(EXTRA_KEY, name, present);
 
 export async function createTask(input: TaskInput): Promise<Task> {
   if (!pool) noDb();
