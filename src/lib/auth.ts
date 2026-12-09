@@ -35,6 +35,34 @@ export function isAuthenticated(): boolean {
   }
 }
 
+// Who is signed in, read from the token. The owner sees every tab; a team
+// member ("member") sees only the tabs listed on their login. This only
+// decides what the page shows — the server checks access on every request.
+export interface Session {
+  role: 'admin' | 'member';
+  name: string;
+  tabs: string[];
+}
+
+export function getSession(): Session {
+  const fallback: Session = { role: 'admin', name: '', tabs: [] };
+  const token = getToken();
+  const data = token?.split('.')[0];
+  if (!data) return fallback;
+  try {
+    const json = atob(data.replace(/-/g, '+').replace(/_/g, '/'));
+    const p = JSON.parse(json) as { role?: string; name?: string; tabs?: unknown };
+    if (p.role !== 'member') return fallback;
+    return {
+      role: 'member',
+      name: String(p.name ?? ''),
+      tabs: Array.isArray(p.tabs) ? p.tabs.map(String) : [],
+    };
+  } catch {
+    return fallback;
+  }
+}
+
 export async function login(username: string, password: string): Promise<void> {
   const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',

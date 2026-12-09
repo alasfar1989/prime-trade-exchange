@@ -1,4 +1,5 @@
-import { Router } from 'express';
+import { Router, type Request, type Response, type NextFunction } from 'express';
+import type { AuthedRequest } from '../middleware/requireAuth.js';
 import {
   listTasks, listAssignees, createTask, updateTask, setTaskStatus, deleteTask,
   setAssigneeHidden, setAssigneeExtra,
@@ -13,6 +14,15 @@ const PRIORITIES: TaskPriority[] = ['low', 'normal', 'high'];
 const DONE_DAYS = 30;
 
 const meta = () => ({ source: 'db', cachedAt: new Date().toISOString() });
+
+// Changing who appears in "Assign to" is the owner's call, not a team login's.
+function ownerOnly(req: Request, res: Response, next: NextFunction): void {
+  if ((req as AuthedRequest).authRole !== 'admin') {
+    res.status(403).json({ error: 'Only the owner can change this.' });
+    return;
+  }
+  next();
+}
 
 function parseId(raw: string): number | null {
   const id = Number(raw);
@@ -56,7 +66,7 @@ router.get('/tasks', async (_req, res, next) => {
 
 // PUT /api/tasks/assignees/hidden  { name, hidden }
 // Takes a name off (or puts it back on) the "Assign to" suggestions.
-router.put('/tasks/assignees/hidden', async (req, res, next) => {
+router.put('/tasks/assignees/hidden', ownerOnly, async (req, res, next) => {
   try {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const name = String(b.name ?? '').trim();
@@ -72,7 +82,7 @@ router.put('/tasks/assignees/hidden', async (req, res, next) => {
 
 // PUT /api/tasks/assignees/extra  { name, present }
 // Adds (or removes) a name that is always offered in "Assign to".
-router.put('/tasks/assignees/extra', async (req, res, next) => {
+router.put('/tasks/assignees/extra', ownerOnly, async (req, res, next) => {
   try {
     const b = (req.body ?? {}) as Record<string, unknown>;
     const name = String(b.name ?? '').trim();

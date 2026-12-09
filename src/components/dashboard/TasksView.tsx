@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTasks, type Task, type TaskInput, type TaskPriority } from '../../hooks/useTasks';
 import { fetchApi } from '../../lib/api';
+import { getSession } from '../../lib/auth';
 import type { BillsData } from '../../hooks/useBills';
 import {
   RefreshCw, AlertCircle, Plus, Pencil, Trash2, X, ChevronLeft, ChevronRight,
@@ -75,7 +76,10 @@ export function TasksView() {
   // Bills that arrived in the month on screen, for the calendar dots. This is
   // a nice-to-have: if it fails the calendar just shows reminders.
   const [bills, setBills] = useState<BillsData['rows']>([]);
+  // Bills are owner-only, so a team login's calendar shows reminders only.
+  const canSeeBills = getSession().role === 'admin';
   useEffect(() => {
+    if (!canSeeBills) return;
     let cancelled = false;
     const from = `${calYear}-${pad(calMonth + 1)}-01`;
     const to = `${calYear}-${pad(calMonth + 1)}-${pad(new Date(calYear, calMonth + 1, 0).getDate())}`;
@@ -83,7 +87,7 @@ export function TasksView() {
       .then((res) => { if (!cancelled) setBills(res.data.rows); })
       .catch(() => { if (!cancelled) setBills([]); });
     return () => { cancelled = true; };
-  }, [calYear, calMonth]);
+  }, [calYear, calMonth, canSeeBills]);
 
   const rows = useMemo(() => data?.rows ?? [], [data]);
   const assignees = data?.assignees ?? [];
@@ -390,7 +394,9 @@ export function TasksView() {
 
           <div className="flex flex-wrap gap-4 mt-4 text-xs text-slate-500">
             <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-slate-500" /> Reminder</span>
-            <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Bill received</span>
+            {canSeeBills && (
+              <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full bg-amber-500" /> Bill received</span>
+            )}
           </div>
         </div>
       </div>

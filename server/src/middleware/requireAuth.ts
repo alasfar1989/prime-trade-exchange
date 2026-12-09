@@ -8,6 +8,7 @@ import { verifyToken } from '../services/auth.js';
 export interface AuthedRequest extends Request {
   employeeId?: number;
   authSubject?: string;
+  authRole?: 'admin' | 'member';
 }
 
 function readToken(req: Request): string {
@@ -23,8 +24,35 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     res.status(401).json({ error: 'Authentication required' });
     return;
   }
+  // A limited team login is signed in but not allowed here. 403 (not 401) so
+  // the browser doesn't treat it as an expired session and log them out.
+  if (payload.role === 'member') {
+    res.status(403).json({ error: 'Your login does not have access to this.' });
+    return;
+  }
   (req as AuthedRequest).authSubject = String(payload.sub ?? 'admin');
+  (req as AuthedRequest).authRole = 'admin';
   next();
+}
+
+// Gate for a tab that limited team logins can be given (e.g. 'tasks'): the
+// owner always passes; a member passes only if the tab is on their token.
+export function requireTab(tab: string) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const payload = verifyToken(readToken(req));
+    if (!payload || payload.role === 'employee') {
+      res.status(401).json({ error: 'Authentication required' });
+      return;
+    }
+    const isMember = payload.role === 'member';
+    if (isMember && !(Array.isArray(payload.tabs) && payload.tabs.includes(tab))) {
+      res.status(403).json({ error: 'Your login does not have access to this.' });
+      return;
+    }
+    (req as AuthedRequest).authSubject = String(payload.sub ?? 'admin');
+    (req as AuthedRequest).authRole = isMember ? 'member' : 'admin';
+    next();
+  };
 }
 
 // Employee gate for the punch clock. Never accepts an admin token — the admin

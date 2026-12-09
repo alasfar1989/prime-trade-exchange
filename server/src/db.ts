@@ -196,6 +196,21 @@ export async function initDb(): Promise<void> {
   `);
   await pool.query('CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_date)');
 
+  // Limited dashboard logins for team members (the owner's login is in env).
+  //   tabs: JSON array of the tabs this login may open, e.g. ["tasks"].
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS dashboard_users (
+      id         BIGSERIAL PRIMARY KEY,
+      username   TEXT NOT NULL UNIQUE,
+      name       TEXT NOT NULL,
+      pass_hash  TEXT NOT NULL,
+      tabs       JSONB NOT NULL DEFAULT '[]'::jsonb,
+      active     BOOLEAN NOT NULL DEFAULT TRUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+
   // Temu storefront: uploaded orders + its own unit-cost list.
   await initTemuTables();
 

@@ -6,7 +6,7 @@ import morgan from 'morgan';
 import { env } from './config/env.js';
 import { initDb } from './db.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { requireAuth } from './middleware/requireAuth.js';
+import { requireAuth, requireTab } from './middleware/requireAuth.js';
 import healthRoutes from './routes/health.js';
 import authRoutes from './routes/auth.js';
 import shipmentRoutes from './routes/shipments.js';
@@ -19,6 +19,7 @@ import temuRoutes from './routes/temu.js';
 import expenseRoutes from './routes/expenses.js';
 import billRoutes from './routes/bills.js';
 import taskRoutes from './routes/tasks.js';
+import userRoutes from './routes/users.js';
 import clockRoutes from './routes/clock.js';
 import timeclockRoutes from './routes/timeclock.js';
 
@@ -69,6 +70,12 @@ app.use('/api', authRoutes);
 // token inside the router. Employee tokens never reach the routes below.
 app.use('/api', clockRoutes);
 
+// Tasks: open to the owner and to team logins that were given the Tasks tab.
+// Mounted before the owner-only block below, and scoped to /api/tasks so the
+// gate never touches any other route.
+app.use('/api/tasks', requireTab('tasks'));
+app.use('/api', taskRoutes);
+
 // Protected routes — require a valid login token
 app.use('/api', requireAuth, shipmentRoutes);
 app.use('/api', requireAuth, inventoryRoutes);
@@ -79,7 +86,7 @@ app.use('/api', requireAuth, salesRoutes);
 app.use('/api', requireAuth, temuRoutes);
 app.use('/api', requireAuth, expenseRoutes);
 app.use('/api', requireAuth, billRoutes);
-app.use('/api', requireAuth, taskRoutes);
+app.use('/api', requireAuth, userRoutes);
 app.use('/api', requireAuth, timeclockRoutes);
 
 // Error handler

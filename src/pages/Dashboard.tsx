@@ -17,7 +17,7 @@ import { ExportButton } from '../components/shared/ExportButton';
 import { useShipments } from '../hooks/useShipments';
 import { useDateNavigation } from '../hooks/useDateNavigation';
 import { buildDailySummary } from '../lib/dateUtils';
-import { clearToken } from '../lib/auth';
+import { clearToken, getSession } from '../lib/auth';
 import { Truck, Package, ShoppingCart, TrendingUp, Receipt, FileText, ListChecks, Clock, RefreshCw, LogOut, Store } from 'lucide-react';
 
 type Tab = 'shipments' | 'inventory' | 'orders' | 'profit' | 'temu' | 'expenses' | 'bills' | 'tasks' | 'timeclock';
@@ -36,7 +36,13 @@ const TABS: { id: Tab; label: string; icon: typeof Truck }[] = [
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState<Tab>('shipments');
+  // A team login only gets the tabs on its token; the owner gets them all.
+  const session = useMemo(() => getSession(), []);
+  const tabs = useMemo(
+    () => (session.role === 'member' ? TABS.filter((tab) => session.tabs.includes(tab.id)) : TABS),
+    [session]
+  );
+  const [activeTab, setActiveTab] = useState<Tab>(tabs[0]?.id ?? 'shipments');
   const {
     shipments, uploadCsv, clearData, refreshFromApi,
     hasData, filename, uploadedAt, error, warnings, dataSource, loading,
@@ -61,7 +67,7 @@ export default function Dashboard() {
       {/* Tab navigation */}
       <div className="border-b border-surface-200 bg-surface-0">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 flex items-center gap-1">
-          {TABS.map((tab) => {
+          {tabs.map((tab) => {
             const Icon = tab.icon;
             return (
               <button
