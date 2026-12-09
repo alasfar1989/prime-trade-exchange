@@ -10,6 +10,7 @@ import { OrdersView } from '../components/dashboard/OrdersView';
 import { ProfitView } from '../components/dashboard/ProfitView';
 import { ExpensesView } from '../components/dashboard/ExpensesView';
 import { BillsView } from '../components/dashboard/BillsView';
+import { TasksView } from '../components/dashboard/TasksView';
 import { TimeclockView } from '../components/dashboard/TimeclockView';
 import { TemuView } from '../components/dashboard/TemuView';
 import { ExportButton } from '../components/shared/ExportButton';
@@ -17,9 +18,9 @@ import { useShipments } from '../hooks/useShipments';
 import { useDateNavigation } from '../hooks/useDateNavigation';
 import { buildDailySummary } from '../lib/dateUtils';
 import { clearToken } from '../lib/auth';
-import { Truck, Package, ShoppingCart, TrendingUp, Receipt, FileText, Clock, RefreshCw, LogOut, Store } from 'lucide-react';
+import { Truck, Package, ShoppingCart, TrendingUp, Receipt, FileText, ListChecks, Clock, RefreshCw, LogOut, Store } from 'lucide-react';
 
-type Tab = 'shipments' | 'inventory' | 'orders' | 'profit' | 'temu' | 'expenses' | 'bills' | 'timeclock';
+type Tab = 'shipments' | 'inventory' | 'orders' | 'profit' | 'temu' | 'expenses' | 'bills' | 'tasks' | 'timeclock';
 
 const TABS: { id: Tab; label: string; icon: typeof Truck }[] = [
   { id: 'shipments', label: 'Shipments', icon: Truck },
@@ -29,6 +30,7 @@ const TABS: { id: Tab; label: string; icon: typeof Truck }[] = [
   { id: 'temu', label: 'Temu', icon: Store },
   { id: 'expenses', label: 'Expenses', icon: Receipt },
   { id: 'bills', label: 'Bills', icon: FileText },
+  { id: 'tasks', label: 'Tasks', icon: ListChecks },
   { id: 'timeclock', label: 'Time Clock', icon: Clock },
 ];
 
@@ -141,6 +143,7 @@ export default function Dashboard() {
         {activeTab === 'temu' && <TemuView />}
         {activeTab === 'expenses' && <ExpensesView />}
         {activeTab === 'bills' && <BillsView />}
+        {activeTab === 'tasks' && <TasksView />}
         {activeTab === 'timeclock' && <TimeclockView />}
       </main>
       <Footer />

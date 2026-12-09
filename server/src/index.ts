@@ -18,6 +18,7 @@ import salesRoutes from './routes/sales.js';
 import temuRoutes from './routes/temu.js';
 import expenseRoutes from './routes/expenses.js';
 import billRoutes from './routes/bills.js';
+import taskRoutes from './routes/tasks.js';
 import clockRoutes from './routes/clock.js';
 import timeclockRoutes from './routes/timeclock.js';
 
@@ -78,6 +79,7 @@ app.use('/api', requireAuth, salesRoutes);
 app.use('/api', requireAuth, temuRoutes);
 app.use('/api', requireAuth, expenseRoutes);
 app.use('/api', requireAuth, billRoutes);
+app.use('/api', requireAuth, taskRoutes);
 app.use('/api', requireAuth, timeclockRoutes);
 
 // Error handler

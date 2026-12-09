@@ -178,8 +178,26 @@ export async function initDb(): Promise<void> {
     )
   `);
 
+  // Team to-do list for the dashboard's Tasks tab.
+  //   priority: 'low' | 'normal' | 'high'      status: 'open' | 'done'
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS tasks (
+      id           BIGSERIAL PRIMARY KEY,
+      title        TEXT NOT NULL,
+      notes        TEXT,
+      assignee     TEXT,
+      due_date     DATE,
+      priority     TEXT NOT NULL DEFAULT 'normal',
+      status       TEXT NOT NULL DEFAULT 'open',
+      completed_at TIMESTAMPTZ,
+      created_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      updated_at   TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
+  `);
+  await pool.query('CREATE INDEX IF NOT EXISTS idx_tasks_status_due ON tasks(status, due_date)');
+
   // Temu storefront: uploaded orders + its own unit-cost list.
   await initTemuTables();
 
-  console.log('Database ready (item_costs, sku_names, expenses, bills, time clock, temu).');
+  console.log('Database ready (item_costs, sku_names, expenses, bills, tasks, time clock, temu).');
 }
